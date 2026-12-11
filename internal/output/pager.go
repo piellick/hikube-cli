@@ -1,6 +1,7 @@
 package output
 
 import (
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -43,7 +44,8 @@ func Page(stdout io.Writer, content []byte, pager string, isTerminal bool) error
 	}
 	if err := cmd.Run(); err != nil {
 		// A pager that cannot run must not lose the output.
-		if _, isExit := err.(*exec.ExitError); !isExit {
+		var exitErr *exec.ExitError
+		if !errors.As(err, &exitErr) {
 			_, werr := stdout.Write(content)
 			return werr
 		}

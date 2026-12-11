@@ -111,7 +111,7 @@ func (a *App) saveAWSProfile(ctx context.Context, s *session, profile string, in
 	if err != nil {
 		return failf("read %s: %v", configPath, err)
 	}
-	section := config.ConfigSection(profile)
+	section := config.ProfileSection(profile)
 
 	// Never take over a profile that belongs to something else.
 	if credentials.HasSection(profile) || awsConfig.HasSection(section) {

@@ -1,6 +1,7 @@
 package apimodel
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 )
@@ -138,7 +139,7 @@ func TestOperationNaming(t *testing.T) {
 func TestSchemaOfCreateInstance(t *testing.T) {
 	m, _ := Load()
 	op := m.Service("instance").Operation("create-instance")
-	if op.Method != "POST" || !op.HasBody || !op.ProjectScoped {
+	if op.Method != http.MethodPost || !op.HasBody || !op.ProjectScoped {
 		t.Fatalf("unexpected operation: %+v", op)
 	}
 	want := []string{"name", "instanceType", "image", "disks", "network", "gpus", "sshKeys", "userData", "automaticRestart"}

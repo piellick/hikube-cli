@@ -186,7 +186,7 @@ func TestListSendsAuthenticatedRequest(t *testing.T) {
 	out := h.ok("instance", "list-instances")
 
 	req := h.last()
-	if req.Method != "GET" || req.Path != "/instance/v1alpha1/projects/"+testProject+"/instances" {
+	if req.Method != http.MethodGet || req.Path != "/instance/v1alpha1/projects/"+testProject+"/instances" {
 		t.Errorf("unexpected request %s %s", req.Method, req.Path)
 	}
 	if got := req.Header.Get("X-Hikube-Api-Key"); got != testKey {
@@ -264,7 +264,7 @@ func TestCreateInstanceBuildsTheBody(t *testing.T) {
 		"--automatic-restart",
 	)
 	req := h.last()
-	if req.Method != "POST" || !strings.HasSuffix(req.Path, "/instances") {
+	if req.Method != http.MethodPost || !strings.HasSuffix(req.Path, "/instances") {
 		t.Fatalf("unexpected request %s %s", req.Method, req.Path)
 	}
 	if ct := req.Header.Get("Content-Type"); ct != "application/json" {
@@ -337,11 +337,11 @@ func TestOperationAliasAndPathParameters(t *testing.T) {
 	}
 	h.ok("postgres", "rotate-user-password", "--cluster-name", "main", "--username", "app")
 	req := h.last()
-	if req.Method != "POST" || req.Path != "/postgres/v1alpha1/projects/"+testProject+"/clusters/main/users/app/rotate-password" {
+	if req.Method != http.MethodPost || req.Path != "/postgres/v1alpha1/projects/"+testProject+"/clusters/main/users/app/rotate-password" {
 		t.Errorf("unexpected request %s %s", req.Method, req.Path)
 	}
 	h.ok("instance", "stop-instance", "--name", "web-1")
-	if req := h.last(); req.Method != "PUT" || req.Body != "" {
+	if req := h.last(); req.Method != http.MethodPut || req.Body != "" {
 		t.Errorf("stop: %s body %q", req.Method, req.Body)
 	}
 }
@@ -355,7 +355,7 @@ func TestQueryParametersAndCatalogs(t *testing.T) {
 	}
 	h.env["HIKUBE_PROJECT_ID"] = testProject
 	h.ok("backup", "delete-backup", "--name", "b1", "--confirm-destructive")
-	if req := h.last(); req.Method != "DELETE" || req.Query != "confirmDestructive=true" {
+	if req := h.last(); req.Method != http.MethodDelete || req.Query != "confirmDestructive=true" {
 		t.Errorf("unexpected request %s ?%s", req.Method, req.Query)
 	}
 }
@@ -364,7 +364,7 @@ func TestUpdateSendsOnlyWhatWasGiven(t *testing.T) {
 	h := newHarness(t)
 	h.ok("disk", "update-disk", "--name", "data", "--size", "100")
 	req := h.last()
-	if req.Method != "PATCH" || !strings.HasSuffix(req.Path, "/disks/data") {
+	if req.Method != http.MethodPatch || !strings.HasSuffix(req.Path, "/disks/data") {
 		t.Errorf("unexpected request %s %s", req.Method, req.Path)
 	}
 	jsonEqual(t, req.Body, `{"size": 100}`)
@@ -853,14 +853,14 @@ func TestAWSProfileExport(t *testing.T) {
 
 	// Rotation returns the keys only: the endpoint is read from the bucket.
 	h.handler = func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == "POST" {
+		if r.Method == http.MethodPost {
 			reply(w, 200, `{"username":"app","secrets":{"accessKeyId":"AK2","accessSecretKey":"SK2"}}`)
 			return
 		}
 		reply(w, 200, `{"name":"assets","bucketName":"bucket-1234","endpoint":"prod.s3.hikube.cloud","status":"ready"}`)
 	}
 	h.ok("bucket", "rotate-user-credentials", "--bucket-name", "assets", "--username", "app", "--aws-profile", "hikube-assets")
-	if got := h.last(); got.Method != "GET" || !strings.HasSuffix(got.Path, "/buckets/assets") {
+	if got := h.last(); got.Method != http.MethodGet || !strings.HasSuffix(got.Path, "/buckets/assets") {
 		t.Errorf("expected a bucket read, got %s %s", got.Method, got.Path)
 	}
 	credentials = h.read(".aws/credentials")

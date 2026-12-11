@@ -47,16 +47,16 @@ func TestDoSendsTheRequest(t *testing.T) {
 		_, _ = io.WriteString(w, `{"ok":true}`)
 	})
 	resp, err := c.Do(context.Background(), &Request{
-		Operation: "CreateThing", Method: "POST", Path: "/svc/v1/things",
+		Operation: "CreateThing", Method: http.MethodPost, Path: "/svc/v1/things",
 		Query: url.Values{"a": {"1"}, "b": {"x y"}}, Body: []byte(`{"name":"n"}`),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(resp.Body) != `{"ok":true}` || resp.StatusCode != 200 {
+	if string(resp.Body) != `{"ok":true}` || resp.StatusCode != http.StatusOK {
 		t.Errorf("response = %d %s", resp.StatusCode, resp.Body)
 	}
-	if got.Method != "POST" || got.URL.Path != "/svc/v1/things" || got.URL.RawQuery != "a=1&b=x+y" {
+	if got.Method != http.MethodPost || got.URL.Path != "/svc/v1/things" || got.URL.RawQuery != "a=1&b=x+y" {
 		t.Errorf("request = %s %s?%s", got.Method, got.URL.Path, got.URL.RawQuery)
 	}
 	for header, want := range map[string]string{
@@ -77,21 +77,21 @@ func TestAPIErrorDecoding(t *testing.T) {
 		switch r.URL.Path {
 		case "/json":
 			w.Header().Set("X-Request-Id", "from-header")
-			w.WriteHeader(409)
+			w.WriteHeader(http.StatusConflict)
 			_, _ = io.WriteString(w, `{"requestId":"from-body","code":20002,"message":"instance already exists","details":[{"field":"name"}]}`)
 		case "/nocode":
 			w.Header().Set("X-Request-Id", "from-header")
-			w.WriteHeader(400)
+			w.WriteHeader(http.StatusBadRequest)
 			_, _ = io.WriteString(w, `{"message":"bad"}`)
 		case "/text":
-			w.WriteHeader(500)
+			w.WriteHeader(http.StatusInternalServerError)
 			_, _ = io.WriteString(w, "upstream exploded")
 		default:
-			w.WriteHeader(404)
+			w.WriteHeader(http.StatusNotFound)
 		}
 	})
 	do := func(path string) *APIError {
-		_, err := c.Do(context.Background(), &Request{Operation: "GetThing", Method: "POST", Path: path})
+		_, err := c.Do(context.Background(), &Request{Operation: "GetThing", Method: http.MethodPost, Path: path})
 		var apiErr *APIError
 		if !errors.As(err, &apiErr) {
 			t.Fatalf("%s: error = %v", path, err)
@@ -100,7 +100,7 @@ func TestAPIErrorDecoding(t *testing.T) {
 	}
 
 	e := do("/json")
-	if e.Code != 20002 || e.StatusCode != 409 || e.RequestID != "from-body" || len(e.Details) != 1 || e.NotFound() {
+	if e.Code != 20002 || e.StatusCode != http.StatusConflict || e.RequestID != "from-body" || len(e.Details) != 1 || e.NotFound() {
 		t.Errorf("error = %+v", e)
 	}
 	if want := "An error occurred (20002) when calling the GetThing operation: instance already exists"; e.Error() != want {
@@ -123,10 +123,10 @@ func TestRetryPolicy(t *testing.T) {
 		status int
 		calls  int
 	}{
-		{"GET", 429, 3}, {"POST", 429, 3}, {"PATCH", 503, 3},
-		{"GET", 502, 3}, {"DELETE", 504, 3}, {"PUT", 502, 3},
-		{"POST", 502, 1}, {"PATCH", 504, 1}, // may have been processed: never replayed
-		{"GET", 500, 1}, {"GET", 404, 1}, {"POST", 400, 1}, {"GET", 403, 1},
+		{http.MethodGet, 429, 3}, {http.MethodPost, 429, 3}, {http.MethodPatch, 503, 3},
+		{http.MethodGet, 502, 3}, {http.MethodDelete, 504, 3}, {http.MethodPut, 502, 3},
+		{http.MethodPost, 502, 1}, {http.MethodPatch, 504, 1}, // may have been processed: never replayed
+		{http.MethodGet, 500, 1}, {http.MethodGet, 404, 1}, {http.MethodPost, 400, 1}, {http.MethodGet, 403, 1},
 	}
 	for _, tc := range cases {
 		calls := 0
@@ -173,12 +173,12 @@ func TestSuccessAfterRetry(t *testing.T) {
 		calls++
 		if calls == 1 {
 			w.Header().Set("Retry-After", "2")
-			w.WriteHeader(429)
+			w.WriteHeader(http.StatusTooManyRequests)
 			return
 		}
 		_, _ = io.WriteString(w, `{}`)
 	})
-	if _, err := c.Do(context.Background(), &Request{Operation: "Op", Method: "POST", Path: "/x", Body: []byte(`{"a":1}`)}); err != nil {
+	if _, err := c.Do(context.Background(), &Request{Operation: "Op", Method: http.MethodPost, Path: "/x", Body: []byte(`{"a":1}`)}); err != nil {
 		t.Fatal(err)
 	}
 	if calls != 2 || len(rec.sleeps) != 1 || rec.sleeps[0] != 2*time.Second {
@@ -197,7 +197,7 @@ func TestTransportErrors(t *testing.T) {
 	l.Close()
 	rec := &recorder{}
 	c := &Client{Endpoint: endpoint, MaxAttempts: 3, Sleep: rec.sleep}
-	_, err = c.Do(context.Background(), &Request{Operation: "Op", Method: "POST", Path: "/x", Body: []byte(`{}`)})
+	_, err = c.Do(context.Background(), &Request{Operation: "Op", Method: http.MethodPost, Path: "/x", Body: []byte(`{}`)})
 	var te *TransportError
 	if !errors.As(err, &te) || len(rec.sleeps) != 2 {
 		t.Fatalf("error = %v, sleeps = %v", err, rec.sleeps)
@@ -210,13 +210,13 @@ func TestTransportErrors(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	rec.sleeps = nil
-	if _, err := c.Do(ctx, &Request{Operation: "Op", Method: "GET", Path: "/x"}); err == nil || len(rec.sleeps) != 0 {
+	if _, err := c.Do(ctx, &Request{Operation: "Op", Method: http.MethodGet, Path: "/x"}); err == nil || len(rec.sleeps) != 0 {
 		t.Errorf("error = %v, sleeps = %v", err, rec.sleeps)
 	}
 
 	for _, bad := range []string{"", "api.hikube.cloud", "://x"} {
 		c := &Client{Endpoint: bad}
-		if _, err := c.Do(context.Background(), &Request{Method: "GET", Path: "/x"}); err == nil || !strings.Contains(err.Error(), "invalid endpoint URL") {
+		if _, err := c.Do(context.Background(), &Request{Method: http.MethodGet, Path: "/x"}); err == nil || !strings.Contains(err.Error(), "invalid endpoint URL") {
 			t.Errorf("endpoint %q: error = %v", bad, err)
 		}
 	}
@@ -228,7 +228,7 @@ func TestDebugLogRedactsSecrets(t *testing.T) {
 	})
 	var log strings.Builder
 	c.Debug = &log
-	if _, err := c.Do(context.Background(), &Request{Operation: "Op", Method: "POST", Path: "/x", Body: []byte(`{"a":1}`)}); err != nil {
+	if _, err := c.Do(context.Background(), &Request{Operation: "Op", Method: http.MethodPost, Path: "/x", Body: []byte(`{"a":1}`)}); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"> POST " + c.Endpoint + "/x (attempt 1)", "> X-Hikube-Api-Key: sk_hk_keyid_********", `> {"a":1}`, "< HTTP 200 OK", `< {"ok":true}`} {

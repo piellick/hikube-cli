@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
@@ -48,7 +49,7 @@ var failedStatuses = map[string]bool{"failed": true, "error": true}
 func waitersFor(svc *apimodel.Service) []*waiter {
 	var out []*waiter
 	for _, op := range svc.Operations {
-		if op.Method != "GET" || !strings.HasPrefix(op.Name, "get-") || len(pathParams(op)) == 0 || op.Output == nil {
+		if op.Method != http.MethodGet || !strings.HasPrefix(op.Name, "get-") || len(pathParams(op)) == 0 || op.Output == nil {
 			continue
 		}
 		resource := strings.TrimPrefix(op.Name, "get-")
@@ -71,7 +72,7 @@ func waitersFor(svc *apimodel.Service) []*waiter {
 			)
 		}
 		for _, other := range svc.Operations {
-			if other.Method == "DELETE" && other.Path == op.Path {
+			if other.Method == http.MethodDelete && other.Path == op.Path {
 				out = append(out, &waiter{
 					name: resource + "-deleted", get: op, kind: waitGone,
 					doc: fmt.Sprintf("Wait until the %s no longer exists.", resource),

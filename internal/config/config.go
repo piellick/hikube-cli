@@ -170,8 +170,8 @@ func expandHome(path, home string) string {
 	return path
 }
 
-// ConfigSection returns the section of the config file holding a profile.
-func ConfigSection(profile string) string {
+// ProfileSection returns the section of the config file holding a profile.
+func ProfileSection(profile string) string {
 	if profile == DefaultProfile {
 		return DefaultProfile
 	}
@@ -184,7 +184,7 @@ func (c *Config) ProfileExists() bool {
 	if c.Profile == DefaultProfile {
 		return true
 	}
-	return c.config.HasSection(ConfigSection(c.Profile)) || c.credentials.HasSection(c.Profile)
+	return c.config.HasSection(ProfileSection(c.Profile)) || c.credentials.HasSection(c.Profile)
 }
 
 // Profiles returns the names of all configured profiles, sorted.
@@ -216,7 +216,7 @@ func (c *Config) FromProfile(key string) Value {
 	if v, ok := c.credentials.Get(c.Profile, key); ok && v != "" {
 		return Value{Value: v, Source: SourceCredentials, Location: c.CredentialsPath}
 	}
-	if v, ok := c.config.Get(ConfigSection(c.Profile), key); ok && v != "" {
+	if v, ok := c.config.Get(ProfileSection(c.Profile), key); ok && v != "" {
 		return Value{Value: v, Source: SourceConfig, Location: c.ConfigPath}
 	}
 	return Value{Source: SourceNone, Location: SourceNone}
@@ -235,8 +235,10 @@ func (c *Config) Lookup(key, flagValue string) Value {
 		return Value{Value: flagValue, Source: SourceFlag, Location: "command line option"}
 	}
 	env := envByKey[key]
-	identity := key == KeyAPIKey || key == KeyProjectID
-	if env != "" && !(identity && c.ProfileExplicit) {
+	// With an explicit --profile, the key and the project of that profile win
+	// over the environment, which is then only a fallback.
+	profileFirst := c.ProfileExplicit && (key == KeyAPIKey || key == KeyProjectID)
+	if env != "" && !profileFirst {
 		if v := c.getenv(env); v != "" {
 			return Value{Value: v, Source: SourceEnv, Location: env}
 		}
@@ -244,7 +246,7 @@ func (c *Config) Lookup(key, flagValue string) Value {
 	if v := c.FromProfile(key); v.IsSet() {
 		return v
 	}
-	if env != "" && identity && c.ProfileExplicit {
+	if env != "" && profileFirst {
 		// The profile does not define it: fall back to the environment.
 		if v := c.getenv(env); v != "" {
 			return Value{Value: v, Source: SourceEnv, Location: env}
@@ -292,7 +294,7 @@ func (c *Config) Pager(fallback string) string {
 	if v, ok := c.lookupEnv(EnvPager); ok {
 		return v
 	}
-	if v, ok := c.config.Get(ConfigSection(c.Profile), KeyPager); ok {
+	if v, ok := c.config.Get(ProfileSection(c.Profile), KeyPager); ok {
 		return v
 	}
 	return fallback
@@ -306,7 +308,7 @@ func (c *Config) Set(key, value string) error {
 		c.credentials.Set(c.Profile, key, value)
 		return c.credentials.Save()
 	}
-	c.config.Set(ConfigSection(c.Profile), key, value)
+	c.config.Set(ProfileSection(c.Profile), key, value)
 	return c.config.Save()
 }
 

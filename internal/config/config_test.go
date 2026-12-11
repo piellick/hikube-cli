@@ -300,7 +300,7 @@ func TestMaskSecret(t *testing.T) {
 			t.Errorf("MaskSecret(%q) = %q, want %q", in, got, want)
 		}
 	}
-	if ConfigSection("default") != "default" || ConfigSection("x") != "profile x" {
+	if ProfileSection("default") != "default" || ProfileSection("x") != "profile x" {
 		t.Error("unexpected section names")
 	}
 }
