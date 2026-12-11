@@ -1,0 +1,22 @@
+# Binaries
+/hikube
+/hikube.exe
+/bin/
+/dist/
+
+# Test and coverage output
+*.test
+*.out
+coverage.*
+
+# Editors
+.idea/
+.vscode/
+*.swp
+
+# Local credentials must never be committed
+.env
+.env.*
+credentials
+*.kubeconfig
+kubeconfig*.yaml

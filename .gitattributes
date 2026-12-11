@@ -1,0 +1,8 @@
+# Sources and fixtures are compared byte for byte by the tests: keep LF line
+# endings on every platform.
+* text=auto eol=lf
+
+# Generated from api/hikube-public.swagger.json by `go generate ./...`.
+internal/apimodel/spec/hikube.min.json linguist-generated=true
+# Upstream document, kept verbatim.
+api/hikube-public.swagger.json linguist-vendored=true

@@ -1,0 +1,43 @@
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - errorlint
+    - gocritic
+    - misspell
+    - nolintlint
+    - revive
+    - unconvert
+    - unparam
+    - usestdlibvars
+  settings:
+    staticcheck:
+      checks:
+        - all
+        # Messages shown to the user follow the wording of the AWS CLI, which
+        # starts them with a capital letter ("Unknown parameter in ...").
+        - -ST1005
+    revive:
+      rules:
+        - name: exported
+        - name: error-strings
+          disabled: true
+  exclusions:
+    presets:
+      - std-error-handling
+    rules:
+      - path: _test\.go
+        linters:
+          - errcheck
+          - unparam
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/piellick/hikube-cli
