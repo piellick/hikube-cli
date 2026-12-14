@@ -7,6 +7,18 @@ updates:
     groups:
       go-modules:
         patterns: ["*"]
+    # The module supports Go 1.22 (the `go` line of go.mod). From these
+    # versions on, the two modules need Go 1.23 or later: taking them would
+    # raise the minimum for everyone who builds the CLI. Remove the entries
+    # when the `go` line is raised.
+    # An ignored version is ignored for security updates too: the Security
+    # workflow (govulncheck) is what reports a vulnerability that reaches the
+    # CLI through one of them.
+    ignore:
+      - dependency-name: "golang.org/x/sys"
+        versions: [">=0.31.0"]
+      - dependency-name: "golang.org/x/term"
+        versions: [">=0.30.0"]
 
   # The workflows pin actions to commit hashes: Dependabot keeps them current.
   - package-ecosystem: github-actions
