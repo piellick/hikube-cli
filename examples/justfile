@@ -1,0 +1,298 @@
+#------------------------------------------------------------------------------
+# Example justfile: day-to-day Hikube operations with the hikube CLI.
+#
+# How to use it:
+#   1. Copy this file into your own repository and adapt it.
+#   2. Create one CLI profile per Hikube project:  hikube configure --profile <name>
+#   3. Choose the active profile:                  just profile-switch  (or: just profile-set <name>)
+#   4. List the recipes:                           just
+#
+# Requires just 1.27 or later (https://just.systems) and bash. Some recipes
+# also use fzf, kubectl or the AWS CLI: their description says so.
+# Recipes that delete something ask for confirmation first.
+#
+# Every recipe is run by the tests of the CLI against a fake API, so the
+# commands shown here are known to match the CLI they ship with.
+#------------------------------------------------------------------------------
+
+set shell := ["bash", "-euo", "pipefail", "-c"]
+
+#------------------------------------------------------------------------------
+# --- Variables ---
+#------------------------------------------------------------------------------
+
+# The hikube binary. Override on the command line: just hikube=./bin/hikube <recipe>
+hikube := "hikube"
+
+# The active profile is stored in `.hikube_profile`, next to this file.
+# Keep that file out of version control.
+profile := `cat .hikube_profile 2>/dev/null || echo "default"`
+
+# Every hikube command below runs with the active profile.
+export HIKUBE_PROFILE := profile
+
+# Defaults for new instances. Override the same way:
+#   just instance_type=u1.large system_disk=40 instance-create web-1
+instance_type := "u1.medium"
+image := "ubuntu-24.04"
+system_disk := "20"
+ssh_key_file := env_var("HOME") / ".ssh/id_ed25519.pub"
+
+# List the recipes.
+default:
+    @just --list
+
+#------------------------------------------------------------------------------
+# --- Profile context ---
+#------------------------------------------------------------------------------
+
+# Show the active profile, the project and the endpoint in use.
+[group('context')]
+profile-current:
+    @echo "Active profile: {{ profile }}"
+    @{{ hikube }} configure list
+
+# List the profiles defined in ~/.hikube.
+[group('context')]
+profile-list:
+    @{{ hikube }} configure list-profiles
+
+# Set the active profile.
+[group('context')]
+profile-set name:
+    @{{ hikube }} configure list-profiles | grep -qxF -- "{{ name }}" || { echo "❌ Unknown profile '{{ name }}'. Create it with: hikube configure --profile {{ name }}"; exit 1; }
+    @echo "{{ name }}" > .hikube_profile
+    @echo "✅ Active profile: {{ name }}"
+
+# Choose the active profile in a menu (requires fzf).
+[group('context')]
+profile-switch:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if ! command -v fzf >/dev/null; then
+        echo "❌ fzf is not installed. Use 'just profile-set <name>' instead."
+        exit 1
+    fi
+    selected=$({{ hikube }} configure list-profiles | fzf --height 40% --layout reverse --prompt "Hikube profile > " || true)
+    if [[ -n "$selected" ]]; then
+        echo "$selected" > .hikube_profile
+        echo "✅ Active profile: $selected"
+    else
+        echo "Cancelled. The active profile is still: {{ profile }}"
+    fi
+
+#------------------------------------------------------------------------------
+# --- Catalogue and prices (read-only) ---
+#------------------------------------------------------------------------------
+
+# Instance types.
+[group('catalogue')]
+instance-types:
+    {{ hikube }} instance list-instance-types --output table --query 'instanceTypes[].{Name:name,vCPU:vcpu,RAM:ram}'
+
+# Cloud images and their versions.
+[group('catalogue')]
+images:
+    {{ hikube }} instance list-cloud-images --output table --query 'images[].{Name:name,Versions:join(`", "`,versions),MinDiskGiB:minSizeGib}'
+
+# GPU types and their availability.
+[group('catalogue')]
+gpus:
+    {{ hikube }} gpu list-gpus --output table --query 'gpus[].{Name:name,Model:displayName,VRAM:vram,Available:available}'
+
+# Kubernetes versions offered for managed clusters.
+[group('catalogue')]
+kubernetes-versions:
+    {{ hikube }} kubernetes list-versions --output table
+
+# Price list of a category: instance, gpu, block-storage, object-storage, kubernetes, database, network, licenses.
+[group('catalogue')]
+prices category="instance":
+    {{ hikube }} billing list-{{ category }}-prices --output table
+
+#------------------------------------------------------------------------------
+# --- Instances ---
+#------------------------------------------------------------------------------
+
+# List the instances of the project.
+[group('instance')]
+instance-list:
+    {{ hikube }} instance list-instances --output table --query 'instances[].{Name:name,Type:instanceType,Image:image,Running:running,Status:status}'
+
+# Show one instance.
+[group('instance')]
+instance-get name:
+    {{ hikube }} instance get-instance --name "{{ name }}" --output yaml
+
+# Create an instance with a public address, SSH open and your SSH key, then wait until it is ready.
+[group('instance')]
+instance-create name:
+    @test -r "{{ ssh_key_file }}" || { echo "❌ No SSH public key at {{ ssh_key_file }}. Set ssh_key_file=<path>."; exit 1; }
+    {{ hikube }} instance create-instance \
+        --name "{{ name }}" \
+        --instance-type "{{ instance_type }}" \
+        --image "{{ image }}" \
+        --disks "name={{ name }}-system,size={{ system_disk }}" \
+        --network 'publicIpv4=true,firewall={enabled=true,allowedInboundPorts=[22]}' \
+        --ssh-keys "$(cat "{{ ssh_key_file }}")" \
+        --query '{Name:name,Status:status}' --output table
+    {{ hikube }} instance wait instance-ready --name "{{ name }}"
+    @echo "✅ Instance {{ name }} is ready."
+
+# Stop an instance and wait until it is stopped.
+[group('instance')]
+instance-stop name:
+    {{ hikube }} instance stop-instance --name "{{ name }}"
+    {{ hikube }} instance wait instance-stopped --name "{{ name }}"
+    @echo "✅ Instance {{ name }} is stopped."
+
+# Start an instance and wait until it is running.
+[group('instance')]
+instance-start name:
+    {{ hikube }} instance start-instance --name "{{ name }}"
+    {{ hikube }} instance wait instance-running --name "{{ name }}"
+    @echo "✅ Instance {{ name }} is running."
+
+# Delete an instance and wait until it is gone.
+[confirm("Delete this instance for good?")]
+[group('instance')]
+instance-delete name:
+    {{ hikube }} instance delete-instance --name "{{ name }}"
+    {{ hikube }} instance wait instance-deleted --name "{{ name }}"
+    @echo "✅ Instance {{ name }} is deleted."
+
+#------------------------------------------------------------------------------
+# --- Kubernetes clusters ---
+#------------------------------------------------------------------------------
+
+# List the managed clusters of the project.
+[group('kubernetes')]
+cluster-list:
+    {{ hikube }} kubernetes list-clusters --output table --query 'clusters[].{Name:name,Version:version,Status:status,Host:host}'
+
+# Show one cluster.
+[group('kubernetes')]
+cluster-get name:
+    {{ hikube }} kubernetes get-cluster --name "{{ name }}" --output yaml
+
+# Create a cluster from a YAML document (start from `just template kubernetes create-cluster`), then wait until it is ready.
+[group('kubernetes')]
+[no-cd]
+cluster-create name file:
+    {{ hikube }} kubernetes create-cluster --cli-input-yaml "file://{{ file }}" --name "{{ name }}" --query '{Name:name,Status:status}' --output table
+    {{ hikube }} kubernetes wait cluster-ready --name "{{ name }}" --max-attempts 360
+    @echo "✅ Cluster {{ name }} is ready. Next: just cluster-kubeconfig {{ name }}"
+
+# Add a cluster to your kubeconfig and show its nodes (requires kubectl).
+[group('kubernetes')]
+cluster-kubeconfig name:
+    {{ hikube }} kubernetes update-kubeconfig --name "{{ name }}"
+    kubectl --context "hikube-{{ name }}" get nodes
+
+# Add every cluster of the project to your kubeconfig, without changing the current context.
+[group('kubernetes')]
+cluster-kubeconfig-all:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for name in $({{ hikube }} kubernetes list-clusters --query 'clusters[].name' --output text); do
+        {{ hikube }} kubernetes update-kubeconfig --name "$name" --keep-current-context
+    done
+
+# Delete a cluster and wait until it is gone.
+[confirm("Delete this cluster and everything that runs on it?")]
+[group('kubernetes')]
+cluster-delete name:
+    {{ hikube }} kubernetes delete-cluster --name "{{ name }}"
+    {{ hikube }} kubernetes wait cluster-deleted --name "{{ name }}" --max-attempts 360
+    @echo "✅ Cluster {{ name }} is deleted."
+
+#------------------------------------------------------------------------------
+# --- Object storage ---
+#------------------------------------------------------------------------------
+
+# List the buckets, with their S3 name and endpoint.
+[group('storage')]
+bucket-list:
+    {{ hikube }} bucket list-buckets --output table --query 'buckets[].{Name:name,S3Name:bucketName,Endpoint:endpoint,Status:status}'
+
+# Create a bucket, wait until it is ready, then show its S3 name and endpoint.
+[group('storage')]
+bucket-create name:
+    {{ hikube }} bucket create-bucket --name "{{ name }}" --query status --output text
+    {{ hikube }} bucket wait bucket-ready --name "{{ name }}"
+    {{ hikube }} bucket get-bucket --name "{{ name }}" --output table --query '{Name:name,S3Name:bucketName,Endpoint:endpoint,Status:status}'
+    @echo "✅ Bucket {{ name }} is ready."
+
+# Create a bucket user and save its S3 credentials, shown only once, as an AWS CLI profile.
+[group('storage')]
+bucket-user-create bucket username aws_profile:
+    {{ hikube }} bucket create-user --bucket-name "{{ bucket }}" --username "{{ username }}" --aws-profile "{{ aws_profile }}" --query '{User:username,S3Name:bucketName,Endpoint:endpoint}' --output table
+    @echo "✅ Try it: just s3-ls <S3Name> {{ aws_profile }}"
+
+# List the objects of a bucket with the AWS CLI (requires aws 2.13 or later).
+[group('storage')]
+s3-ls s3_name aws_profile:
+    aws s3 ls "s3://{{ s3_name }}" --profile "{{ aws_profile }}"
+
+#------------------------------------------------------------------------------
+# --- PostgreSQL ---
+#------------------------------------------------------------------------------
+
+# List the PostgreSQL clusters of the project.
+[group('database')]
+postgres-list:
+    {{ hikube }} postgres list-clusters --output table --query 'clusters[].{Name:name,Version:version,Replicas:replicas,Status:status}'
+
+# Create a PostgreSQL cluster from a YAML document (start from `just template postgres create-cluster`), then wait until it is ready.
+[group('database')]
+[no-cd]
+postgres-create name file:
+    {{ hikube }} postgres create-cluster --cli-input-yaml "file://{{ file }}" --name "{{ name }}" --query '{Name:name,Status:status}' --output table
+    {{ hikube }} postgres wait cluster-ready --name "{{ name }}"
+    @echo "✅ PostgreSQL cluster {{ name }} is ready."
+
+# Create a database user. The password is printed once: store it at once.
+[group('database')]
+postgres-user-create cluster username:
+    {{ hikube }} postgres create-user --cluster-name "{{ cluster }}" --username "{{ username }}"
+
+# Give a database user a new password. It is printed once: store it at once.
+[confirm("Rotate the password? Applications using the current one will lose access.")]
+[group('database')]
+postgres-password-rotate cluster username:
+    {{ hikube }} postgres rotate-user-password --cluster-name "{{ cluster }}" --username "{{ username }}"
+
+#------------------------------------------------------------------------------
+# --- Any operation ---
+#------------------------------------------------------------------------------
+
+# Print the YAML document of any operation, to fill in (delete what you do not set): just template kubernetes create-cluster > cluster.yaml
+[group('any')]
+template service operation:
+    @{{ hikube }} {{ service }} {{ operation }} --generate-cli-skeleton yaml-input
+
+# Run any operation from a YAML document: just apply disk create-disk disk.yaml
+[group('any')]
+[no-cd]
+apply service operation file:
+    {{ hikube }} {{ service }} {{ operation }} --cli-input-yaml "file://{{ file }}"
+
+# Everything the project holds, service by service.
+[group('any')]
+inventory:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    show() {
+        echo "== $1"
+        {{ hikube }} "$2" "$3" --output text --query "$4[].[name,status]" || echo "   (failed)"
+    }
+    show "Instances"           instance   list-instances instances
+    show "Disks"               disk       list-disks     disks
+    show "VPCs"                network    list-vpcs      vpcs
+    show "Buckets"             bucket     list-buckets   buckets
+    show "Kubernetes clusters" kubernetes list-clusters  clusters
+    show "PostgreSQL clusters" postgres   list-clusters  clusters
+    show "MariaDB clusters"    mariadb    list-clusters  clusters
+    show "MongoDB clusters"    mongodb    list-clusters  clusters
+    show "Redis clusters"      redis      list-clusters  clusters
+    show "RabbitMQ clusters"   rabbitmq   list-clusters  clusters

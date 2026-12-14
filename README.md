@@ -35,6 +35,7 @@ $ hikube kubernetes update-kubeconfig --name prod
 - [Waiters](#waiters)
 - [Kubernetes clusters](#kubernetes-clusters)
 - [Object storage and the AWS CLI](#object-storage-and-the-aws-cli)
+- [Automating with just](#automating-with-just)
 - [Compatibility with the AWS CLI](#compatibility-with-the-aws-cli)
 - [Exit codes](#exit-codes)
 - [Troubleshooting](#troubleshooting)
@@ -351,6 +352,29 @@ profile that already exists is only updated if it points to the same
 endpoint, so that a typo cannot overwrite your AWS credentials. The
 `endpoint_url` setting of a profile requires AWS CLI 2.13 or later.
 
+## Automating with just
+
+[`examples/justfile`](examples/justfile) is a ready-made
+[just](https://just.systems) file for day-to-day operations: copy it into your
+own repository and adapt it. It remembers an active profile, so that the same
+short commands work on whichever project you selected:
+
+```sh
+just                                   # list the recipes, grouped by product
+just profile-switch                    # choose the active profile in a menu (fzf)
+just instance-types                    # catalogue; `just prices gpu` for a price list
+just instance-create web-1             # create, then wait until it is ready
+just template kubernetes create-cluster > cluster.yaml
+just cluster-create prod cluster.yaml  # create from the document, then wait
+just cluster-kubeconfig prod           # merge the kubeconfig, then kubectl get nodes
+just inventory                         # everything the project holds
+```
+
+Recipes that delete something ask for confirmation first. The file needs just
+1.27 or later and bash. The tests of the CLI run every one of its recipes
+against a simulated API, so the example cannot drift from the commands,
+options and response members it relies on.
+
 ## Compatibility with the AWS CLI
 
 The goal is that habits, script patterns and tooling built around `aws`
@@ -455,8 +479,9 @@ make lint         # golangci-lint
 make help         # every target
 ```
 
-The tests need no account: they run the CLI against a simulated API. See
-[CONTRIBUTING.md](CONTRIBUTING.md) for the layout of the code.
+The tests need no account: they run the CLI against a simulated API. The one
+that runs the recipes of `examples/justfile` is skipped when `just` is not
+installed. See [CONTRIBUTING.md](CONTRIBUTING.md) for the layout of the code.
 
 ## Security
 

@@ -43,6 +43,7 @@ archives:
       - LICENSE
       - README.md
       - CHANGELOG.md
+      - examples/justfile
 
 checksum:
   name_template: checksums.txt

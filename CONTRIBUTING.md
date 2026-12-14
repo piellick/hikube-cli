@@ -17,6 +17,12 @@ The tests need no Hikube account: they run the whole CLI against a simulated
 API (`internal/cli/cli_test.go`). Please add a test with every change of
 behaviour.
 
+`examples/justfile` is tested too: `internal/cli/examples_test.go` runs each
+of its recipes with the real `just` and the built binary, against a fake API
+that answers from the API document. That test is skipped when
+[just](https://just.systems) 1.27 or later is not installed; the CI always
+runs it. A recipe added to the example needs a line in that test.
+
 ## Layout
 
 | Path | Role |

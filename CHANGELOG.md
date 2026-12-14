@@ -27,6 +27,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - `--allow-http`, to accept a plain HTTP endpoint on another machine.
+- `examples/justfile`, a [just](https://just.systems) file for day-to-day
+  operations: active profile, catalogue and prices, instances, Kubernetes
+  clusters, buckets, PostgreSQL, and any operation from a YAML document. The
+  tests run each of its recipes against a simulated API.
 
 ### Fixed
 

@@ -21,5 +21,8 @@ credentials
 *.kubeconfig
 kubeconfig*.yaml
 
+# Active profile of the example justfile
+.hikube_profile
+
 # Local agent worktrees and tool state
 /.claude/
