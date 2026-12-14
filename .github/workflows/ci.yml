@@ -102,3 +102,21 @@ jobs:
           distribution: goreleaser
           version: "~> v2"
           args: release --snapshot --clean
+
+  # The one check that the ruleset of the main branch requires. It passes only
+  # when every job above passed, so that jobs can be added, renamed or removed
+  # without touching the settings of the repository.
+  passed:
+    name: CI passed
+    if: always() # a skipped check would count as a success
+    needs: [test, verify, lint, release-dry-run]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every job succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results of the jobs: $RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = success ] || exit 1
+          done
