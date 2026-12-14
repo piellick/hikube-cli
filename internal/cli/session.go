@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -82,6 +83,13 @@ func (s *session) client() (*client.Client, error) {
 		return nil, configf("Unable to locate credentials. You can configure credentials by running \"hikube configure\".")
 	}
 	endpoint := s.cfg.Endpoint(g.endpointURL)
+	if err := client.ValidateEndpoint(endpoint.Value, g.allowHTTP); err != nil {
+		var insecure *client.InsecureEndpointError
+		if errors.As(err, &insecure) {
+			return nil, configf("%v Use an https:// URL, or add --allow-http to accept the risk. This endpoint comes from %s.", err, origin(endpoint))
+		}
+		return nil, configf("%v", err)
+	}
 	attempts, err := s.cfg.MaxAttempts()
 	if err != nil {
 		return nil, configf("%v", err)
@@ -102,6 +110,7 @@ func (s *session) client() (*client.Client, error) {
 	s.debugf("api key: %s (%s)", client.RedactKey(key.Value), key.Location)
 	s.api = &client.Client{
 		Endpoint:    endpoint.Value,
+		AllowHTTP:   g.allowHTTP,
 		APIKey:      key.Value,
 		UserAgent:   version.UserAgent(),
 		MaxAttempts: attempts,
@@ -110,6 +119,19 @@ func (s *session) client() (*client.Client, error) {
 		Sleep:       s.app.opts.Sleep,
 	}
 	return s.api, nil
+}
+
+// origin says in words where a setting was found.
+func origin(v config.Value) string {
+	switch v.Source {
+	case config.SourceFlag:
+		return "the command line"
+	case config.SourceEnv:
+		return "the " + v.Location + " environment variable"
+	case config.SourceConfig, config.SourceCredentials:
+		return v.Location
+	}
+	return "the defaults"
 }
 
 // project returns the project the command operates on.

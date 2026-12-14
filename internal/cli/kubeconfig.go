@@ -7,6 +7,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
@@ -49,7 +52,13 @@ is named hikube-<cluster-name> unless --alias is given, and becomes the
 current context unless --keep-current-context is given.
 
 The kubeconfig returned by Hikube grants full administrator access to the
-cluster: reading it requires an API key with the admin scope.`,
+cluster: reading it requires an API key with the admin scope.
+
+A kubeconfig can do more than hold credentials: it can tell kubectl to run a
+command or to read files on your machine. From the kubeconfig returned by the
+API, the user entry is therefore only accepted with credentials carried by the
+file itself (client-certificate-data, client-key-data, token). Anything else,
+such as exec, auth-provider or tokenFile, is refused and nothing is written.`,
 		Example: `  hikube kubernetes update-kubeconfig --name prod
   hikube kubernetes update-kubeconfig --name prod --alias prod --keep-current-context
   hikube kubernetes update-kubeconfig --name prod --dry-run > prod.kubeconfig`,
@@ -107,6 +116,10 @@ cluster: reading it requires an API key with the admin scope.`,
 			}
 			merged, added, err := mergeKubeconfig(existing, []byte(content), names, !keepContext)
 			if err != nil {
+				var fromAPI *serverKubeconfigError
+				if errors.As(err, &fromAPI) {
+					return failf("%v", err)
+				}
 				return failf("%s: %v", target, err)
 			}
 			if err := writeFileAtomic(target, merged, 0o600); err != nil {
@@ -165,25 +178,81 @@ type kubeNames struct {
 	context string
 }
 
+// serverKubeconfigError is a problem with the kubeconfig returned by the API,
+// as opposed to one with the file being updated.
+type serverKubeconfigError struct{ msg string }
+
+func (e *serverKubeconfigError) Error() string { return e.msg }
+
+func serverKubeconfigErrorf(format string, args ...any) error {
+	return &serverKubeconfigError{msg: fmt.Sprintf(format, args...)}
+}
+
+// kubeUserSettings are the only settings accepted in the user entry of a
+// kubeconfig received from the API: credentials carried by the file itself.
+var kubeUserSettings = []string{"client-certificate-data", "client-key-data", "token"}
+
+// vetKubeconfig refuses a kubeconfig that would do more than authenticate
+// once merged. A kubeconfig is not passive data: "exec" and "auth-provider"
+// make kubectl run a command on this machine, "tokenFile",
+// "client-certificate" and "client-key" make it read local files. Neither the
+// API nor whatever answers at the configured endpoint may plant such a
+// setting. YAML anchors and aliases are refused as well: they could carry a
+// setting past this check, or capture an alias of the file being updated.
+func vetKubeconfig(cluster, user *yaml.Node) error {
+	if cluster.Kind != yaml.MappingNode || user.Kind != yaml.MappingNode {
+		return serverKubeconfigErrorf("Refusing the kubeconfig returned by the API: its cluster or user entry is not a plain mapping.")
+	}
+	if usesAnchors(cluster) || usesAnchors(user) {
+		return serverKubeconfigErrorf("Refusing the kubeconfig returned by the API: it uses YAML anchors or aliases.")
+	}
+	var refused []string
+	for i := 0; i+1 < len(user.Content); i += 2 {
+		key, value := user.Content[i], user.Content[i+1]
+		if key.Kind != yaml.ScalarNode || value.Kind != yaml.ScalarNode || !slices.Contains(kubeUserSettings, key.Value) {
+			refused = append(refused, strconv.Quote(key.Value))
+		}
+	}
+	if len(refused) > 0 {
+		return serverKubeconfigErrorf("Refusing the kubeconfig returned by the API: its user entry sets %s. "+
+			"Only credentials carried by the file itself are accepted (%s), because other settings can make kubectl run commands or read files on this machine. "+
+			"Nothing was written. Run \"hikube kubernetes get-cluster-kubeconfig\" to inspect what the API returns.",
+			strings.Join(refused, ", "), strings.Join(kubeUserSettings, ", "))
+	}
+	return nil
+}
+
+func usesAnchors(n *yaml.Node) bool {
+	if n.Kind == yaml.AliasNode || n.Anchor != "" {
+		return true
+	}
+	for _, child := range n.Content {
+		if usesAnchors(child) {
+			return true
+		}
+	}
+	return false
+}
+
 // mergeKubeconfig adds the cluster described by incoming to the existing
 // kubeconfig (which may be empty) under the given names, replacing entries of
 // the same names. It works on the YAML tree so that everything else in the
 // file, comments included, is preserved. It reports whether the context is
-// new.
+// new. The incoming kubeconfig is vetted first, see vetKubeconfig.
 func mergeKubeconfig(existing, incoming []byte, names kubeNames, setCurrent bool) ([]byte, bool, error) {
 	var src yaml.Node
 	if err := yaml.Unmarshal(incoming, &src); err != nil {
-		return nil, false, fmt.Errorf("the kubeconfig returned by the API is not valid YAML: %w", err)
+		return nil, false, serverKubeconfigErrorf("the kubeconfig returned by the API is not valid YAML: %v", err)
 	}
 	srcRoot := documentRoot(&src)
 	if srcRoot == nil || srcRoot.Kind != yaml.MappingNode {
-		return nil, false, errors.New("the kubeconfig returned by the API is empty")
+		return nil, false, serverKubeconfigErrorf("the kubeconfig returned by the API is empty")
 	}
 
 	// Pick the context the API marked as current, else the first one.
 	contexts := mapValue(srcRoot, "contexts")
 	if contexts == nil || len(contexts.Content) == 0 {
-		return nil, false, errors.New("the kubeconfig returned by the API has no context")
+		return nil, false, serverKubeconfigErrorf("the kubeconfig returned by the API has no context")
 	}
 	current := ""
 	if n := mapValue(srcRoot, "current-context"); n != nil {
@@ -195,12 +264,15 @@ func mergeKubeconfig(existing, incoming []byte, names kubeNames, setCurrent bool
 	}
 	ctxBody := mapValue(ctxEntry, "context")
 	if ctxBody == nil {
-		return nil, false, errors.New("the kubeconfig returned by the API has an empty context")
+		return nil, false, serverKubeconfigErrorf("the kubeconfig returned by the API has an empty context")
 	}
 	clusterBody := entryBody(srcRoot, "clusters", "cluster", scalarOf(mapValue(ctxBody, "cluster")))
 	userBody := entryBody(srcRoot, "users", "user", scalarOf(mapValue(ctxBody, "user")))
 	if clusterBody == nil || userBody == nil {
-		return nil, false, errors.New("the kubeconfig returned by the API does not define the cluster and user of its context")
+		return nil, false, serverKubeconfigErrorf("the kubeconfig returned by the API does not define the cluster and user of its context")
+	}
+	if err := vetKubeconfig(clusterBody, userBody); err != nil {
+		return nil, false, err
 	}
 
 	var dst yaml.Node

@@ -64,6 +64,7 @@ type globalOptions struct {
 	debug          bool
 	endpointURL    string
 	noVerifySSL    bool
+	allowHTTP      bool
 	output         string
 	query          string
 	profile        string
@@ -130,9 +131,10 @@ func (a *App) rootCommand() *cobra.Command {
 	g := &a.globals
 	pf := root.PersistentFlags()
 	pf.SortFlags = false
-	pf.BoolVar(&g.debug, "debug", false, "Turn on debug logging: configuration sources, requests and responses are written to stderr. Responses may contain secrets.")
-	pf.StringVar(&g.endpointURL, "endpoint-url", "", "Override the API endpoint, for example to target a private or staging platform.")
+	pf.BoolVar(&g.debug, "debug", false, "Turn on debug logging: configuration sources, requests and responses are written to stderr. The API key and the fields that look like secrets (passwords, tokens, keys, kubeconfigs) are masked. Review the log all the same before sharing it.")
+	pf.StringVar(&g.endpointURL, "endpoint-url", "", "Override the API endpoint, for example to target a private or staging platform. It must be an https URL, unless it points to localhost or --allow-http is given.")
 	pf.BoolVar(&g.noVerifySSL, "no-verify-ssl", false, "Do not verify the TLS certificate of the endpoint. By default certificates are always verified.")
+	pf.BoolVar(&g.allowHTTP, "allow-http", false, "Accept an endpoint that uses plain HTTP on another machine. The API key is then sent unencrypted. Plain HTTP is always accepted for localhost.")
 	pf.StringVar(&g.output, "output", "", "The formatting style of the command output: json, yaml, text or table.")
 	pf.StringVar(&g.query, "query", "", "A JMESPath query to filter the response data.")
 	pf.StringVar(&g.profile, "profile", "", "Use a specific profile from your configuration files.")
@@ -324,6 +326,7 @@ func (a *App) report(ctx context.Context, err error) int {
 		cfgErr     *configError
 		apiErr     *client.APIError
 		transport  *client.TransportError
+		redirect   *client.RedirectError
 		fail       *failure
 	)
 	var silent *exitError
@@ -352,6 +355,9 @@ func (a *App) report(ctx context.Context, err error) int {
 		return ExitService
 	case errors.As(err, &transport):
 		fmt.Fprintf(stderr, "\n%s\n", transport.Error())
+		return ExitFailure
+	case errors.As(err, &redirect):
+		fmt.Fprintf(stderr, "\n%s\n", redirect.Error())
 		return ExitFailure
 	case errors.As(err, &fail):
 		fmt.Fprintf(stderr, "\n%s\n", fail.Error())

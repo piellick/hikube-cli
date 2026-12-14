@@ -139,8 +139,9 @@ parameters of the request body become options: `instanceType` is
 | `--project-id` | The project to operate on. Overrides the profile. |
 | `--output` | `json` (default), `yaml`, `text` or `table`. |
 | `--query` | A JMESPath query to filter the response. |
-| `--endpoint-url` | Override the API endpoint. |
-| `--debug` | Log the configuration sources, requests and responses to stderr. |
+| `--endpoint-url` | Override the API endpoint. Must be an `https` URL, unless it points to localhost. |
+| `--allow-http` | Accept a plain HTTP endpoint on another machine. The API key is then sent unencrypted. |
+| `--debug` | Log the configuration sources, requests and responses to stderr, with secrets masked. |
 | `--no-verify-ssl` | Do not verify the TLS certificate of the endpoint. |
 | `--ca-bundle` | A PEM file of additional certificate authorities. |
 | `--cli-read-timeout` | Seconds to wait for a response (60, `0` for no limit). |
@@ -313,6 +314,14 @@ given. `--dry-run` prints the kubeconfig instead of writing it.
 The kubeconfig of a cluster grants full administrator access: it requires an
 API key with the `admin` scope.
 
+A kubeconfig can do more than hold credentials: it can tell `kubectl` to run
+a command or to read files on your machine. From the kubeconfig returned by
+the API, the user entry is therefore only accepted with credentials carried by
+the file itself (`client-certificate-data`, `client-key-data`, `token`).
+Anything else, such as `exec`, `auth-provider` or `tokenFile`, is refused and
+nothing is written. `hikube kubernetes get-cluster-kubeconfig` prints what the
+API returns, untouched, if you need to look at it.
+
 ## Object storage and the AWS CLI
 
 Hikube object storage speaks the S3 protocol. `hikube bucket` manages the
@@ -371,6 +380,10 @@ What differs, because the platforms differ:
   request signing, SSO, role or `credential_process`.
 - **No pagination options** (`--max-items`, `--page-size`,
   `--starting-token`): the Hikube API returns complete lists.
+- **Stricter transport rules.** AWS requests are signed and the secret key
+  never leaves your machine; a Hikube request carries the API key itself. So
+  the endpoint must use HTTPS (plain HTTP is accepted for localhost, or with
+  `--allow-http`), redirects are never followed, and `--debug` masks secrets.
 - Not implemented: `--color`, `--cli-auto-prompt`, `--cli-binary-format`,
   the `yaml-stream` output and `aws configure` subcommands other than `get`,
   `set`, `list` and `list-profiles`.
@@ -383,15 +396,23 @@ What differs, because the platforms differ:
 | 1 | `hikube configure get` on a setting that is not set. |
 | 130 | Interrupted (Ctrl-C). |
 | 252 | Invalid command line: unknown command or option, invalid parameter value. |
-| 253 | Invalid or missing configuration: no credentials, no project, unknown profile. |
+| 253 | Invalid or missing configuration: no credentials, no project, unknown profile, endpoint that is not HTTPS. |
 | 254 | The API answered with an error. |
-| 255 | Anything else: network failure, waiter failure or timeout. |
+| 255 | Anything else: network failure, redirect, refused kubeconfig, waiter failure or timeout. |
 
 ## Troubleshooting
 
 - `--debug` shows where each setting comes from, and every request and
-  response. The API key is masked, but **responses are printed in full and
-  may contain secrets**.
+  response. The API key is masked, and so are the values of the fields whose
+  name says they are secret (passwords, tokens, keys, credentials,
+  kubeconfigs, user data). Masking goes by field name: read a log before
+  sharing it all the same.
+- **"answered … with a redirect"** — redirects are never followed, so that
+  the API key cannot be sent to another server. Check the endpoint URL
+  (`hikube configure list` shows where it comes from).
+- **"does not use HTTPS"** — the endpoint is a plain `http://` URL on another
+  machine. Use `https://`, or add `--allow-http` if you accept that the key
+  travels unencrypted.
 - **HTTP 403, code 10002** — the key is missing, invalid, expired, or belongs
   to another project than the one requested, or its scope does not allow the
   operation (`read` for lists, `write` to change resources, `admin` for
@@ -442,9 +463,18 @@ The tests need no account: they run the CLI against a simulated API. See
 - There is deliberately no option to pass the key on the command line, where
   it would end up in the shell history and in the process list. Use
   `hikube configure` or `HIKUBE_API_KEY`.
-- TLS certificates are always verified unless `--no-verify-ssl` is given.
+- The key is only ever sent to the configured endpoint: over HTTPS (plain
+  HTTP is refused for anything but localhost unless `--allow-http` is given),
+  with certificates verified unless `--no-verify-ssl` is given, and never to
+  the target of a redirect.
+- The endpoint decides where the key goes: treat `endpoint_url`,
+  `--endpoint-url` and `HIKUBE_ENDPOINT_URL` with the same care as the key.
+  `hikube configure list` shows the endpoint in use and where it comes from.
+- `update-kubeconfig` refuses a kubeconfig that would make `kubectl` run a
+  command or read local files (see [Kubernetes clusters](#kubernetes-clusters)).
 - Secrets returned by the API (S3 credentials, database passwords,
   kubeconfigs) are printed once on standard output: redirect them with care.
+  They are masked in `--debug` logs.
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md).
 

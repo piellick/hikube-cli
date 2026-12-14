@@ -6,6 +6,28 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Security
+
+- The API key could be sent to another server: it travels in a header of its
+  own, which was forwarded when the endpoint answered with a redirect, even to
+  another host or to plain HTTP. Redirects are no longer followed; a redirect
+  is reported as an error.
+- A plain `http://` endpoint was accepted silently, sending the API key
+  unencrypted. The endpoint must now use HTTPS, unless it points to localhost
+  or the new `--allow-http` option is given.
+- `kubernetes update-kubeconfig` merged the user entry returned by the API as
+  it was, including `exec` or `auth-provider` settings that make `kubectl` run
+  a command, or settings that make it read local files. Only credentials
+  carried by the kubeconfig itself are accepted now (`client-certificate-data`,
+  `client-key-data`, `token`); YAML anchors and aliases are refused.
+- `--debug` printed requests and responses in full, including kubeconfigs, S3
+  credentials and passwords. The values of fields that look like secrets are
+  now masked, as well as cookie headers.
+
+### Added
+
+- `--allow-http`, to accept a plain HTTP endpoint on another machine.
+
 ## [1.0.0] - 2026-12-11
 
 ### Added

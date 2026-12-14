@@ -76,6 +76,36 @@ func decodeError(operation string, resp *Response) *APIError {
 	return e
 }
 
+// RedirectError is returned when the endpoint answers with a redirect.
+// Redirects are never followed: the request carries the API key, which must
+// not be sent to an address the user did not configure.
+type RedirectError struct {
+	Operation  string
+	Endpoint   string
+	StatusCode int
+	Location   string // target of the redirect, may be empty
+}
+
+func (e *RedirectError) Error() string {
+	target := ""
+	if e.Location != "" {
+		target = fmt.Sprintf(" to %q", e.Location)
+	}
+	return fmt.Sprintf("The endpoint %q answered the %s operation with a redirect (HTTP %d)%s. "+
+		"Redirects are not followed, so that the API key is only ever sent to the configured endpoint. "+
+		"Check the endpoint URL.", e.Endpoint, e.Operation, e.StatusCode, target)
+}
+
+// InsecureEndpointError is returned for an endpoint that would carry the API
+// key unencrypted to another machine.
+type InsecureEndpointError struct {
+	Endpoint string
+}
+
+func (e *InsecureEndpointError) Error() string {
+	return fmt.Sprintf("The endpoint URL %q does not use HTTPS: the API key would be sent unencrypted.", e.Endpoint)
+}
+
 // TransportError is a failure to reach the API at all.
 type TransportError struct {
 	Operation string

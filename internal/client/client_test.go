@@ -216,7 +216,7 @@ func TestTransportErrors(t *testing.T) {
 
 	for _, bad := range []string{"", "api.hikube.cloud", "://x"} {
 		c := &Client{Endpoint: bad}
-		if _, err := c.Do(context.Background(), &Request{Method: http.MethodGet, Path: "/x"}); err == nil || !strings.Contains(err.Error(), "invalid endpoint URL") {
+		if _, err := c.Do(context.Background(), &Request{Method: http.MethodGet, Path: "/x"}); err == nil || !strings.Contains(err.Error(), "Invalid endpoint URL") {
 			t.Errorf("endpoint %q: error = %v", bad, err)
 		}
 	}
