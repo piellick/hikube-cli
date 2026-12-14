@@ -35,6 +35,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   environment for that justfile: `devbox shell` provides `just`, `fzf`,
   `kubectl` and the AWS CLI at pinned versions, builds the pinned `hikube`
   into the project, and exports the active profile.
+- README: why the CLI, a justfile and Devbox work well together.
 
 ### Fixed
 

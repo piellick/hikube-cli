@@ -36,6 +36,7 @@ $ hikube kubernetes update-kubeconfig --name prod
 - [Kubernetes clusters](#kubernetes-clusters)
 - [Object storage and the AWS CLI](#object-storage-and-the-aws-cli)
 - [Automating with just](#automating-with-just)
+- [Why the CLI, just and Devbox together](#why-the-cli-just-and-devbox-together)
 - [Compatibility with the AWS CLI](#compatibility-with-the-aws-cli)
 - [Exit codes](#exit-codes)
 - [Troubleshooting](#troubleshooting)
@@ -64,6 +65,8 @@ $ hikube kubernetes update-kubeconfig --name prod
   `hikube <service> <operation> help` describe every parameter.
 - A single static binary for Linux, macOS and Windows. No runtime, no
   dependency.
+- **A ready-made kit for teams** in [`examples/`](examples): a justfile of
+  day-to-day recipes and the Devbox environment that provides its tools.
 
 ## Installation
 
@@ -401,6 +404,40 @@ a `hikube` command typed by hand uses the active profile too.
 Credentials stay where they are without Devbox: `~/.hikube`, `~/.aws` and
 your kubeconfig. In your own repository, add `.devbox/`, `.local/` and
 `.hikube_profile` to `.gitignore`.
+
+## Why the CLI, just and Devbox together
+
+Each of the three is useful alone. Together they turn the Hikube API into
+something a whole team runs the same way.
+
+| Layer | The question it answers | What it brings |
+| --- | --- | --- |
+| `hikube` | What can I do? | Every operation of the API behind one grammar, checked before it is sent, with structured output, waiters and exit codes: the building block of any script. |
+| `justfile` | How do we do it here? | The procedures of the team as short, named commands: create, wait, then show; a confirmation before deleting; one active profile for every command. The file is versioned and reviewed like code. |
+| `devbox.json` | With which tools? | The same versions of `hikube`, `just`, `kubectl`, `fzf` and the AWS CLI for everyone, apart from what each machine has installed. |
+
+What the combination changes in practice:
+
+- **Getting started takes three commands**: `devbox shell`,
+  `hikube configure`, `just`. There is no installation guide to follow and no
+  "which version do you have?".
+- **Nothing is hidden.** A recipe is a few `hikube` command lines:
+  `just --show <recipe>` prints them, and anyone can copy one and adapt it.
+  The justfile documents the CLI by example.
+- **A procedure is written once.** "Create the cluster, wait until it is
+  ready, fetch its kubeconfig" stops being a page of a wiki that each person
+  retypes: it is one recipe, and fixing it fixes it for everyone.
+- **The same command runs on a laptop and in a pipeline**:
+  `devbox run -- just inventory` gives a CI job the tools and the recipe a
+  person uses, with `HIKUBE_API_KEY` and `HIKUBE_PROJECT_ID` in the
+  environment instead of a profile.
+- **Upgrades are one reviewed change.** The version of the CLI is pinned in
+  `devbox.json`, next to the recipes that depend on its options: moving to a
+  new version and adapting a recipe go in the same commit, and everyone gets
+  both at the next `devbox shell`.
+- **Every layer stays optional.** The recipes only need `hikube` and `just`
+  on the `PATH`, however they got there, and the CLI needs neither of the
+  other two.
 
 ## Compatibility with the AWS CLI
 
