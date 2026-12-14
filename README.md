@@ -375,6 +375,33 @@ Recipes that delete something ask for confirmation first. The file needs just
 against a simulated API, so the example cannot drift from the commands,
 options and response members it relies on.
 
+### The tools, with Devbox
+
+[`examples/devbox.json`](examples/devbox.json) goes with the justfile. With
+[Devbox](https://www.jetify.com/devbox) installed, `devbox shell` opens a
+shell that has everything the recipes use, at pinned versions and apart from
+what is installed on your system: `hikube`, `just`, `fzf`, `kubectl` and the
+AWS CLI.
+
+```sh
+cd examples                        # or your copy of justfile, devbox.json and devbox.lock
+devbox shell                       # the first run downloads the tools and builds hikube
+hikube configure --profile demo    # once per Hikube project
+just profile-set demo
+just inventory
+```
+
+`hikube` is not packaged for Nix: the environment builds the version named by
+`HIKUBE_CLI_VERSION` in `devbox.json` (a release tag or a commit) with
+`go install`, into `.local/bin` of the project, once per version;
+`devbox run hikube-install` builds it again. The shell also exports
+`HIKUBE_PROFILE` from `.hikube_profile`, the file the justfile writes, so that
+a `hikube` command typed by hand uses the active profile too.
+
+Credentials stay where they are without Devbox: `~/.hikube`, `~/.aws` and
+your kubeconfig. In your own repository, add `.devbox/`, `.local/` and
+`.hikube_profile` to `.gitignore`.
+
 ## Compatibility with the AWS CLI
 
 The goal is that habits, script patterns and tooling built around `aws`

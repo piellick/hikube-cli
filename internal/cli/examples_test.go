@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -220,16 +221,22 @@ func findJust(t *testing.T) string {
 	if err != nil {
 		missing("just --version: %v", err)
 	}
-	m := regexp.MustCompile(`(\d+)\.(\d+)`).FindStringSubmatch(string(out))
-	if m == nil {
-		missing("cannot read the version of just in %q", out)
-	}
-	major, _ := strconv.Atoi(m[1])
-	minor, _ := strconv.Atoi(m[2])
-	if major < 1 || (major == 1 && minor < 27) {
-		missing("the example justfile needs just 1.27 or later, found %s", strings.TrimSpace(string(out)))
+	if !versionAtLeast(string(out), 1, 27) {
+		missing("the example justfile needs just 1.27 or later, found %q", strings.TrimSpace(string(out)))
 	}
 	return just
+}
+
+// versionAtLeast reports whether the first "major.minor" found in the text is
+// at least the given version.
+func versionAtLeast(text string, major, minor int) bool {
+	m := regexp.MustCompile(`(\d+)\.(\d+)`).FindStringSubmatch(text)
+	if m == nil {
+		return false
+	}
+	gotMajor, _ := strconv.Atoi(m[1])
+	gotMinor, _ := strconv.Atoi(m[2])
+	return gotMajor > major || (gotMajor == major && gotMinor >= minor)
 }
 
 // TestExampleJustfile runs every recipe of examples/justfile with the real
@@ -560,4 +567,144 @@ nodeGroups:
 	}
 	mustContain(t, read(filepath.Join(home, ".aws", "config")), "[profile hikube-ci]")
 	mustContain(t, read(filepath.Join(home, ".aws", "credentials")), "[hikube-ci]")
+}
+
+// TestExampleDevbox checks examples/devbox.json without Devbox: the tools of
+// the justfile are there at pinned versions, and the shell hook builds the
+// pinned CLI once per version. The hook is run the way Devbox wires it, one
+// line per entry, sourced under `set -e`, with a fake go command.
+func TestExampleDevbox(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "examples", "devbox.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var box struct {
+		Packages []string
+		Env      map[string]string
+		Shell    struct {
+			InitHook []string `json:"init_hook"`
+			Scripts  map[string][]string
+		}
+	}
+	if err := json.Unmarshal(data, &box); err != nil {
+		t.Fatalf("examples/devbox.json: %v", err)
+	}
+
+	versions := map[string]string{}
+	for _, p := range box.Packages {
+		name, version, _ := strings.Cut(p, "@")
+		if version == "" || version == "latest" {
+			t.Errorf("the package %q is not pinned to a version", p)
+		}
+		versions[name] = version
+	}
+	for _, tool := range []string{"go", "just", "fzf", "kubectl", "awscli2"} {
+		if versions[tool] == "" {
+			t.Errorf("the package %q, which the justfile or the hook needs, is missing", tool)
+		}
+	}
+	if !versionAtLeast(versions["just"], 1, 27) {
+		t.Errorf("just@%s is older than what examples/justfile needs (1.27)", versions["just"])
+	}
+
+	// The hook installs this very module.
+	module := strings.TrimSuffix(reflect.TypeOf(App{}).PkgPath(), "/internal/cli")
+	pkg := box.Env["HIKUBE_CLI_PACKAGE"]
+	if pkg != module+"/cmd/hikube" {
+		t.Errorf("HIKUBE_CLI_PACKAGE = %q, want %q", pkg, module+"/cmd/hikube")
+	}
+	if v := box.Env["HIKUBE_CLI_VERSION"]; !regexp.MustCompile(`^(v\d+\.\d+\.\d+|[0-9a-f]{40})$`).MatchString(v) {
+		t.Errorf("HIKUBE_CLI_VERSION = %q, want a release tag or a full commit", v)
+	}
+	if len(box.Shell.Scripts["hikube-install"]) == 0 {
+		t.Error("the hikube-install script is missing")
+	}
+
+	sh, err := exec.LookPath("sh")
+	if runtime.GOOS == "windows" || err != nil {
+		t.Skip("the shell hook needs a POSIX shell")
+	}
+	root := t.TempDir()
+	project := filepath.Join(root, "project")
+	tools := filepath.Join(root, "tools")
+	calls := filepath.Join(root, "go-calls")
+	hooks := filepath.Join(root, "hooks.sh")
+	for _, dir := range []string{project, tools} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fakeGo := `#!/bin/sh
+echo "$* GOBIN=$GOBIN" >> "$GO_CALLS"
+[ -z "$GO_FAILS" ] || exit 1
+mkdir -p "$GOBIN" && printf '#!/bin/sh\necho hikube-cli/test\n' > "$GOBIN/hikube" && chmod +x "$GOBIN/hikube"
+`
+	if err := os.WriteFile(filepath.Join(tools, "go"), []byte(fakeGo), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hooks, []byte(strings.Join(box.Shell.InitHook, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// enter does what `devbox run` does before a script, then shows the result.
+	enter := func(version string, extra ...string) string {
+		t.Helper()
+		cmd := exec.Command(sh, "-c", `set -e; . "$1"; echo "profile=$HIKUBE_PROFILE"; command -v hikube || true`, "sh", hooks)
+		cmd.Env = append([]string{
+			"PATH=" + tools + string(os.PathListSeparator) + os.Getenv("PATH"),
+			"HOME=" + root,
+			"DEVBOX_PROJECT_ROOT=" + project,
+			"GO_CALLS=" + calls,
+			"HIKUBE_CLI_PACKAGE=" + pkg,
+			"HIKUBE_CLI_VERSION=" + version,
+		}, extra...)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("the shell hook failed with HIKUBE_CLI_VERSION=%s: %v\n%s", version, err, out)
+		}
+		return string(out)
+	}
+	read := func(path string) string {
+		t.Helper()
+		content, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(content)
+	}
+	bin := filepath.Join(project, ".local", "bin")
+	stamp := filepath.Join(project, ".local", "hikube.version")
+	install := func(version string) string { return "install " + pkg + "@" + version + " GOBIN=" + bin + "\n" }
+
+	// First entry: the CLI is built into the project and found first on PATH.
+	out := enter("v1.0.0")
+	mustContain(t, out, filepath.Join(bin, "hikube"))
+	mustContain(t, out, "profile=default")
+	if strings.Contains(out, "First-run setup") {
+		t.Errorf("the banner must not be printed outside an interactive shell:\n%s", out)
+	}
+	if got := read(calls); got != install("v1.0.0") {
+		t.Errorf("go was called with\n%swant\n%s", got, install("v1.0.0"))
+	}
+
+	// Second entry: nothing to build. A new version: built again. The active
+	// profile is the one the justfile wrote.
+	enter("v1.0.0")
+	if err := os.WriteFile(filepath.Join(project, ".hikube_profile"), []byte("staging\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mustContain(t, enter("v1.0.1"), "profile=staging")
+	if got, want := read(calls), install("v1.0.0")+install("v1.0.1"); got != want {
+		t.Errorf("go was called with\n%swant\n%s", got, want)
+	}
+
+	// A failed build leaves a usable shell, says what to do, and is tried
+	// again at the next entry.
+	mustContain(t, enter("v1.0.2", "GO_FAILS=1"), "devbox run hikube-install")
+	if got := read(stamp); got != "v1.0.1\n" {
+		t.Errorf("after a failed build the installed version is recorded as %q", got)
+	}
+	enter("v1.0.2")
+	if got := read(stamp); got != "v1.0.2\n" {
+		t.Errorf("the installed version is recorded as %q", got)
+	}
 }

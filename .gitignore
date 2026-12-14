@@ -24,5 +24,9 @@ kubeconfig*.yaml
 # Active profile of the example justfile
 .hikube_profile
 
+# Devbox environment of the examples: packages and the CLI it builds
+.devbox/
+/examples/.local/
+
 # Local agent worktrees and tool state
 /.claude/

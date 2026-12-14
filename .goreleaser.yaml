@@ -44,6 +44,8 @@ archives:
       - README.md
       - CHANGELOG.md
       - examples/justfile
+      - examples/devbox.json
+      - examples/devbox.lock
 
 checksum:
   name_template: checksums.txt

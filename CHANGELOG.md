@@ -31,6 +31,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   operations: active profile, catalogue and prices, instances, Kubernetes
   clusters, buckets, PostgreSQL, and any operation from a YAML document. The
   tests run each of its recipes against a simulated API.
+- `examples/devbox.json`, a [Devbox](https://www.jetify.com/devbox)
+  environment for that justfile: `devbox shell` provides `just`, `fzf`,
+  `kubectl` and the AWS CLI at pinned versions, builds the pinned `hikube`
+  into the project, and exports the active profile.
 
 ### Fixed
 

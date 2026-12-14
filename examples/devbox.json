@@ -1,0 +1,53 @@
+{
+  "$schema": "https://raw.githubusercontent.com/jetify-com/devbox/0.23.0/.schema/devbox.schema.json",
+  "packages": [
+    "go@1.27.1",
+    "just@1.58.0",
+    "fzf@0.74.4",
+    "kubectl@1.37.1",
+    "awscli2@2.35.11"
+  ],
+  "env": {
+    "HIKUBE_CLI_PACKAGE": "github.com/piellick/hikube-cli/cmd/hikube",
+    "HIKUBE_CLI_VERSION": "7ed88694866d3470f26c97130bf235226e596a8a"
+  },
+  "shell": {
+    "init_hook": [
+      "# hikube is not in nixpkgs: build the version pinned by HIKUBE_CLI_VERSION (a release tag or a commit) into a project-local bin and expose it on PATH. Done once per version.",
+      "export PATH=\"$DEVBOX_PROJECT_ROOT/.local/bin:$PATH\"",
+      "if [ \"$(cat \"$DEVBOX_PROJECT_ROOT/.local/hikube.version\" 2>/dev/null)\" != \"$HIKUBE_CLI_VERSION\" ]; then",
+      "  echo \"Building hikube $HIKUBE_CLI_VERSION into .local/bin ...\"",
+      "  GOBIN=\"$DEVBOX_PROJECT_ROOT/.local/bin\" go install \"$HIKUBE_CLI_PACKAGE@$HIKUBE_CLI_VERSION\" && echo \"$HIKUBE_CLI_VERSION\" > \"$DEVBOX_PROJECT_ROOT/.local/hikube.version\" || echo 'hikube was not installed: see the message above, then run: devbox run hikube-install'",
+      "fi",
+      "# The active profile comes from .hikube_profile, the file the justfile writes, so that bare hikube calls use it too. Override per call with --profile.",
+      "export HIKUBE_PROFILE=\"$(cat \"$DEVBOX_PROJECT_ROOT/.hikube_profile\" 2>/dev/null || echo default)\"",
+      "# Welcome banner, in interactive shells only: `devbox run` stays quiet.",
+      "case $- in *i*)",
+      "  printf '\\n\\033[1m%s\\033[0m\\n' '════════════════════════════════════════════════════════════════════════'",
+      "  printf '\\033[1m%s\\033[0m\\n' '  Hikube: project devbox environment'",
+      "  printf '\\033[1m%s\\033[0m\\n' '════════════════════════════════════════════════════════════════════════'",
+      "  printf '\\033[0;32m✓\\033[0m hikube         : %s\\n' \"$(hikube --version 2>/dev/null | cut -d' ' -f1) (built into ./.local/bin, pinned in devbox.json)\"",
+      "  printf '\\033[0;32m✓\\033[0m active profile : \\033[1m%s\\033[0m (from .hikube_profile; re-enter the shell after changing it)\\n' \"$HIKUBE_PROFILE\"",
+      "  printf '%s\\n' '────────────────────────────────────────────────────────────────────────'",
+      "  printf '\\033[1m%s\\033[0m\\n' '  Available CLIs'",
+      "  printf '%s\\n' '    just           day-to-day Hikube tasks; alone, it lists the recipes'",
+      "  printf '%s\\n' '    hikube help    the Hikube CLI: hikube <service> <operation> [options]'",
+      "  printf '%s\\n' '    kubectl        after: just cluster-kubeconfig <cluster>'",
+      "  printf '%s\\n' '    aws            S3, after: just bucket-user-create <bucket> <user> <aws-profile>'",
+      "  printf '%s\\n' '────────────────────────────────────────────────────────────────────────'",
+      "  printf '\\033[1m%s\\033[0m\\n' '  First-run setup (once per Hikube project)'",
+      "  printf '%s\\n' '    hikube configure --profile <name>    asks for the API key and the project'",
+      "  printf '%s\\n' '    just profile-set <name>              makes it the active profile'",
+      "  printf '\\033[1m%s\\033[0m\\n' '════════════════════════════════════════════════════════════════════════'",
+      "  ;;",
+      "esac"
+    ],
+    "scripts": {
+      "hikube-install": [
+        "GOBIN=\"$DEVBOX_PROJECT_ROOT/.local/bin\" go install \"$HIKUBE_CLI_PACKAGE@$HIKUBE_CLI_VERSION\"",
+        "echo \"$HIKUBE_CLI_VERSION\" > \"$DEVBOX_PROJECT_ROOT/.local/hikube.version\"",
+        "hikube --version"
+      ]
+    }
+  }
+}

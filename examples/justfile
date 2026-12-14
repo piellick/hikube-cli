@@ -9,6 +9,8 @@
 #
 # Requires just 1.27 or later (https://just.systems) and bash. Some recipes
 # also use fzf, kubectl or the AWS CLI: their description says so.
+# The devbox.json next to this file provides all of them, and hikube itself,
+# at pinned versions: run `devbox shell` (https://www.jetify.com/devbox).
 # Recipes that delete something ask for confirmation first.
 #
 # Every recipe is run by the tests of the CLI against a fake API, so the

@@ -23,6 +23,12 @@ that answers from the API document. That test is skipped when
 [just](https://just.systems) 1.27 or later is not installed; the CI always
 runs it. A recipe added to the example needs a line in that test.
 
+`examples/devbox.json` is checked twice: the same test file runs its shell
+hook with a fake `go` command, and the Devbox workflow builds the environment
+with the real Devbox when something under `examples/` changes. After changing
+its packages, refresh `examples/devbox.lock` with `devbox update` in that
+directory and commit both files.
+
 ## Layout
 
 | Path | Role |
