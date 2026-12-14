@@ -391,6 +391,20 @@ func TestCLIInputDocuments(t *testing.T) {
 		t.Errorf("exit = %d", code)
 	}
 	mustContain(t, stderr, `Unknown parameter in --cli-input-json: "nme"`)
+
+	// An option replaces the member of the document, whatever it holds: a
+	// skeleton that still has its placeholders works with --name and --size.
+	skeleton := "name: \"\"\nsize: 0\nencrypted: true\n"
+	h.ok("disk", "create-disk", "--cli-input-yaml", skeleton, "--name", "data", "--size", "50", "--no-encrypted")
+	jsonEqual(t, h.last().Body, `{"name": "data", "size": 50, "encrypted": false}`)
+
+	// What no option replaces is still checked.
+	sent := len(h.requests)
+	_, stderr, code = h.run("disk", "create-disk", "--cli-input-yaml", skeleton, "--size", "50")
+	if code != ExitUsage || len(h.requests) != sent {
+		t.Errorf("exit = %d, requests sent = %d", code, len(h.requests)-sent)
+	}
+	mustContain(t, stderr, "Invalid length for parameter name, value: 0")
 }
 
 func TestSkeletons(t *testing.T) {

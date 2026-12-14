@@ -28,6 +28,13 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `--allow-http`, to accept a plain HTTP endpoint on another machine.
 
+### Fixed
+
+- An option given together with `--cli-input-json` or `--cli-input-yaml`
+  replaces the value of the document, but that value was still checked: a
+  skeleton holding `name: ""` was refused even with `--name`. The replaced
+  value is no longer read.
+
 ## [1.0.0] - 2026-12-11
 
 ### Added

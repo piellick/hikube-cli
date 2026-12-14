@@ -198,7 +198,15 @@ func (oc *opCommand) printSkeleton() error {
 // --cli-input-yaml document first, then the options, which take precedence.
 func (oc *opCommand) input(cmd *cobra.Command, validate bool) (*ojson.Map, error) {
 	fs := cmd.Flags()
-	input, problems, err := oc.documentInput(validate)
+	// A document member that an option replaces is not read at all: a skeleton
+	// still holding `name: ""` works with --name.
+	replaced := func(p *apimodel.Param) bool {
+		if p.Schema.Kind() == apimodel.KindBoolean {
+			return fs.Changed(p.Flag) || fs.Changed("no-"+p.Flag)
+		}
+		return len(oc.values[p.Name].raw) > 0
+	}
+	input, problems, err := oc.documentInput(validate, replaced)
 	if err != nil {
 		return nil, err
 	}
@@ -246,7 +254,7 @@ func (oc *opCommand) input(cmd *cobra.Command, validate bool) (*ojson.Map, error
 	return input, nil
 }
 
-func (oc *opCommand) documentInput(validate bool) (*ojson.Map, []string, error) {
+func (oc *opCommand) documentInput(validate bool, replaced func(*apimodel.Param) bool) (*ojson.Map, []string, error) {
 	input := ojson.NewMap()
 	if oc.inputJSON == "" && oc.inputYAML == "" {
 		return input, nil, nil
@@ -275,6 +283,9 @@ func (oc *opCommand) documentInput(validate bool) (*ojson.Map, []string, error) 
 		p := oc.op.Param(key)
 		if p == nil {
 			return nil, nil, usagef("Unknown parameter in --%s: %q, must be one of: %s", flag, key, strings.Join(oc.op.ParamNames(), ", "))
+		}
+		if replaced(p) {
+			continue
 		}
 		raw, _ := doc.Get(key)
 		v, err := strict.Coerce(p.Schema, raw, p.Name)

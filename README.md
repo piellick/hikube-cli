@@ -188,7 +188,9 @@ hikube instance create-instance --generate-cli-skeleton yaml-input > instance.ya
 hikube instance create-instance --cli-input-yaml file://instance.yaml
 ```
 
-Options given on the command line override the values of the document.
+Options given on the command line replace the values of the document, which
+are then not even checked: a skeleton that still says `name: ""` works with
+`--name web-1`.
 `--generate-cli-skeleton output` prints a sample of the response instead.
 
 Parameters are checked against the API document before anything is sent
