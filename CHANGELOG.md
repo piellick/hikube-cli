@@ -6,6 +6,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-14
+
 ### Security
 
 - The API key could be sent to another server: it travels in a header of its
@@ -66,5 +68,6 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `bucket rotate-user-credentials`, to use buckets with the AWS CLI.
 - Shell completion for bash, zsh, fish and PowerShell.
 
-[Unreleased]: https://github.com/piellick/hikube-cli/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/piellick/hikube-cli/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/piellick/hikube-cli/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/piellick/hikube-cli/releases/tag/v1.0.0

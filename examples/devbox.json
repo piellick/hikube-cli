@@ -9,7 +9,7 @@
   ],
   "env": {
     "HIKUBE_CLI_PACKAGE": "github.com/piellick/hikube-cli/cmd/hikube",
-    "HIKUBE_CLI_VERSION": "7ed88694866d3470f26c97130bf235226e596a8a"
+    "HIKUBE_CLI_VERSION": "v1.0.1"
   },
   "shell": {
     "init_hook": [
