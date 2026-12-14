@@ -29,6 +29,15 @@ with the real Devbox when something under `examples/` changes. After changing
 its packages, refresh `examples/devbox.lock` with `devbox update` in that
 directory and commit both files.
 
+## Pull requests
+
+The `main` branch is protected: nothing is pushed to it directly, every change
+goes through a pull request, and the `CI passed` check must be green before
+merging. That check sums up every job of the CI workflow (tests on Linux,
+macOS and Windows, formatting, generated files, lint, release dry run). A job
+added to the workflow must be added to the `needs` list of the `passed` job,
+or it will not count.
+
 ## Layout
 
 | Path | Role |
