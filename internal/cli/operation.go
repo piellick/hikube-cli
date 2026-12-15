@@ -64,6 +64,7 @@ type opCommand struct {
 	inputYAML string
 	skeleton  string
 	ext       *extension
+	pages     *paginator
 }
 
 // operationCommand builds `hikube <service> <operation>` from the model.
@@ -116,6 +117,11 @@ func (a *App) operationCommand(op *apimodel.Operation) *cobra.Command {
 		})
 	}
 
+	if p := paginatorFor(op); p != nil {
+		oc.pages = p
+		p.flags(fs, paramFlag(op, p.tokenParam))
+	}
+
 	if ext := a.extensionFor(op); ext != nil {
 		oc.ext = ext
 		if ext.flags != nil {
@@ -158,7 +164,12 @@ func (oc *opCommand) run(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	response, err := s.call(cmd.Context(), oc.op, input)
+	var response any
+	if oc.pages != nil {
+		response, err = oc.pages.call(cmd.Context(), s, oc.op, input)
+	} else {
+		response, err = s.call(cmd.Context(), oc.op, input)
+	}
 	if err != nil {
 		return err
 	}

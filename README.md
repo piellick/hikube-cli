@@ -31,6 +31,7 @@ $ hikube kubernetes update-kubeconfig --name prod
 - [Command structure](#command-structure)
 - [Parameters](#parameters)
 - [Output](#output)
+- [Pagination](#pagination)
 - [Configuration](#configuration)
 - [Waiters](#waiters)
 - [Kubernetes clusters](#kubernetes-clusters)
@@ -226,6 +227,28 @@ When the output goes to a terminal it is sent through a pager (`less` by
 default, which stays out of the way when the output fits on the screen). Use
 `--no-cli-pager`, or set `HIKUBE_PAGER` or the `cli_pager` setting to an
 empty value, to disable it.
+
+## Pagination
+
+The list operations accept the pagination options of the AWS CLI. By default
+a list is complete: without options the API returns every item, and when it
+answers in pages the CLI reads them all and prints one list.
+
+```sh
+# Read the list 50 items per request: the output is still the whole list
+hikube instance list-instances --page-size 50
+
+# At most 20 items; the output then carries a NextToken to continue from
+hikube instance list-instances --max-items 20
+hikube instance list-instances --max-items 20 --starting-token <NextToken>
+
+# One request, the page as the API returns it, nextPageToken included
+hikube instance list-instances --page-size 50 --no-paginate
+hikube instance list-instances --page-size 50 --page-token <nextPageToken>
+```
+
+`--query` applies to the complete list. Paginated operations show these
+options in `hikube <service> <operation> help`.
 
 ## Configuration
 
@@ -455,6 +478,7 @@ carry over. What is the same:
 | Configuration | `~/.aws/config`, `~/.aws/credentials`, `aws configure` | `~/.hikube/config`, `~/.hikube/credentials`, `hikube configure` |
 | Environment | `AWS_PROFILE`, `AWS_DEFAULT_OUTPUT`, `AWS_PAGER`, … | `HIKUBE_PROFILE`, `HIKUBE_DEFAULT_OUTPUT`, `HIKUBE_PAGER`, … |
 | Waiters | `aws ec2 wait instance-running` | `hikube instance wait instance-running` |
+| Pagination | `--max-items`, `--starting-token`, `--page-size`, `--no-paginate` | same, on the list operations |
 | Kubernetes | `aws eks update-kubeconfig` | `hikube kubernetes update-kubeconfig` |
 | Error messages | `An error occurred (Code) when calling the X operation: …` | same format |
 | Exit codes | 0, 130, 252, 253, 254, 255 | same |
@@ -468,8 +492,6 @@ What differs, because the platforms differ:
   bound to a project, selected with `project_id` or `--project-id`.
 - **One API key** instead of an access key and a secret key. There is no
   request signing, SSO, role or `credential_process`.
-- **No pagination options** (`--max-items`, `--page-size`,
-  `--starting-token`): the Hikube API returns complete lists.
 - **Stricter transport rules.** AWS requests are signed and the secret key
   never leaves your machine; a Hikube request carries the API key itself. So
   the endpoint must use HTTPS (plain HTTP is accepted for localhost, or with

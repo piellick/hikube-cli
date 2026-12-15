@@ -147,6 +147,8 @@ func sampleValues(v any, key, name string, running bool) any {
 			return name
 		case key == "kubeconfig":
 			return serverKubeconfig
+		case key == "nextPageToken":
+			return "" // a complete list, as the API returns without paging options
 		case x == "":
 			return "sample-" + key
 		}
