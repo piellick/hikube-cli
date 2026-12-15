@@ -6,6 +6,20 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- The API document is updated to the latest published version: four
+  operations (`billing get-project-usage`,
+  `kubernetes get-cluster-control-plane-status`,
+  `network list-project-subnets`, `network list-subnet-members`), new
+  response fields (load balancers and status details of Kubernetes clusters,
+  disk sources, …) and the error codes added since, such as 10009 (invalid
+  page request) and 10010 (resource being deleted).
+- Pagination on the 22 list operations, as in the AWS CLI: the new
+  `--page-size` and `--page-token` parameters of the API, plus `--max-items`,
+  `--starting-token` and `--no-paginate`. A list is still complete by
+  default: when the API answers in pages, every page is read.
+
 ## [1.0.1] - 2026-12-14
 
 ### Security
